@@ -1,0 +1,77 @@
+{
+  "name": "zco-3d-library",
+  "version": "0.6.3",
+  "productName": "Z-Co 3D Library",
+  "description": "Z-Co local 3D model library and organizer",
+  "author": "Z-Co",
+  "main": "main.cjs",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis --x64",
+    "pack": "electron-builder --win --dir --x64"
+  },
+  "devDependencies": {
+    "electron": "45.0.0",
+    "electron-builder": "26.15.3"
+  },
+  "build": {
+    "appId": "com.zcohtk.library3d",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "renderer/**/*",
+      "package.json",
+      "step-worker.cjs",
+      "step-preview.cjs",
+      "THIRD-PARTY-NOTICES.txt"
+    ],
+    "extraResources": [
+      {
+        "from": "helper",
+        "to": "helper"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
+      }
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "artifactName": "ZCo3DLibrary-Setup-${version}-${arch}.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Z-Co 3D Library",
+      "uninstallDisplayName": "Z-Co 3D Library",
+      "deleteAppDataOnUninstall": false,
+      "runAfterFinish": true
+    },
+    "asarUnpack": [
+      "node_modules/occt-import-js/**/*"
+    ]
+  },
+  "dependencies": {
+    "occt-import-js": "0.0.23"
+  }
+}

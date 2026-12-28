@@ -1,0 +1,27 @@
+Z-Co 3D Library v0.6.3 — Third-party notices
+
+Electron 45.0.0
+Copyright Electron contributors. MIT license.
+Included license: third-party/Electron-LICENSE.txt
+Upstream: https://github.com/electron/electron
+Electron bundles Chromium and other components; their notices are included in
+third-party/Chromium-LICENSES.html and in the installed runtime.
+
+occt-import-js 0.0.23
+By Viktor Kovacs and contributors. LGPL-2.1 license.
+Included license: third-party/occt-import-js-LICENSE.md
+Upstream source and build instructions: https://github.com/kovacsv/occt-import-js
+The unmodified JS/WASM library is distributed outside app.asar in
+resources/app.asar.unpacked/node_modules/occt-import-js and can be replaced.
+This GitHub source bundle uses package.json and package-lock.json to obtain it;
+node_modules is intentionally not committed.
+
+Open CASCADE Technology, used by the STEP conversion component
+Upstream source and license: https://github.com/Open-Cascade-SAS/OCCT
+See the upstream component's licenses, exceptions and notices when redistributing.
+
+Electron-builder and other development dependencies retain the licenses supplied
+in their packages. They are build tools, not bundled application source.
+
+Z-Co branding asset source: https://zcohtk.com/
+Z-Co's branding is separate from the third-party software licenses above.

@@ -1,0 +1,50 @@
+# Downloaded dependencies and generated builds
+node_modules/
+dist/
+release/
+coverage/
+.cache/
+*.tsbuildinfo
+
+# Installer assets belong in GitHub Releases
+*.exe
+*.msi
+*.blockmap
+*.zip
+*.tar
+*.tgz
+
+# Personal library data, caches, test workspaces and runtime credentials
+Data/
+data/
+Thumbnails/
+desktop-profile/
+work/
+test-results/
+playwright-report/
+service.json
+desktop-service.json
+library-index.json
+library-settings.json*
+scan-status.json
+cancel.flag
+*.log
+*.tmp
+
+# Private configuration, signing material and credentials
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key
+
+# Editor / OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Do not commit a real helper connection configuration
+renderer/helper-config.js

@@ -1,0 +1,40 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Xml;
+using System.Xml.Linq;
+using System.Linq;
+using System.Collections.Generic;
+using System.Globalization;
+
+public static class LibraryModelReader {
+ const int MaxTriangles=1000000;
+ static double Num(string value) { double n; if(!double.TryParse(value,NumberStyles.Float,CultureInfo.InvariantCulture,out n)||double.IsNaN(n)||double.IsInfinity(n))throw new FormatException("Invalid model coordinate.");return n; }
+ static string Attr(XElement e,string key) { var a=e.Attributes().FirstOrDefault(x=>x.Name.LocalName==key);return a==null?null:a.Value; }
+ static XElement Child(XElement e,string key){return e.Elements().FirstOrDefault(x=>x.Name.LocalName==key);}
+ static double[] Identity(){return new double[]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};}
+ static double[] Transform(string value,double unit){if(String.IsNullOrWhiteSpace(value))return Identity();var p=value.Split((char[])null,StringSplitOptions.RemoveEmptyEntries).Select(Num).ToArray();if(p.Length!=12)throw new FormatException("Invalid 3MF transform.");return new double[]{p[0],p[3],p[6],p[9]*unit,p[1],p[4],p[7],p[10]*unit,p[2],p[5],p[8],p[11]*unit,0,0,0,1};}
+ static double[] Multiply(double[] a,double[] b){var r=new double[16];for(int i=0;i<4;i++)for(int j=0;j<4;j++)for(int k=0;k<4;k++)r[i*4+j]+=a[i*4+k]*b[k*4+j];return r;}
+ static double[] Point(double[] p,double[] m){return new[]{m[0]*p[0]+m[1]*p[1]+m[2]*p[2]+m[3],m[4]*p[0]+m[5]*p[1]+m[6]*p[2]+m[7],m[8]*p[0]+m[9]*p[1]+m[10]*p[2]+m[11]};}
+ static double Unit(string unit){switch(unit??"millimeter"){case "micron":return .001;case "centimeter":return 10;case "meter":return 1000;case "inch":return 25.4;case "foot":return 304.8;case "millimeter":return 1;default:throw new FormatException("Unsupported 3MF unit.");}}
+ static string EntryPath(string from,string path){path=Uri.UnescapeDataString(path.Replace('\\','/'));if(path.IndexOf(':')>=0)throw new FormatException("External model references are not supported.");var combined=path.StartsWith("/")?path.TrimStart('/'):from.Substring(0,Math.Max(0,from.LastIndexOf('/')+1))+path;var parts=new List<string>();foreach(var part in combined.Split('/')){if(part==""||part==".")continue;if(part==".."){if(parts.Count==0)throw new FormatException("Unsafe package path.");parts.RemoveAt(parts.Count-1);}else parts.Add(part);}return String.Join("/",parts.ToArray());}
+ sealed class Model {public XElement Root;public double Unit;public Dictionary<string,XElement> Objects;}
+ public static byte[] Read3mf(string path){
+  using(var file=File.OpenRead(path))using(var zip=new ZipArchive(file,ZipArchiveMode.Read)){
+   if(file.Length>200L*1024*1024)throw new FormatException("3MF preview limit: 200 MB compressed.");
+   var entries=new Dictionary<string,ZipArchiveEntry>(StringComparer.OrdinalIgnoreCase);foreach(var e in zip.Entries){if(entries.Count>=50000)throw new FormatException("Too many package entries.");entries[e.FullName.Replace('\\','/').TrimStart('/')]=e;}
+   long expanded=0;var models=new Dictionary<string,Model>(StringComparer.OrdinalIgnoreCase);
+   Func<string,Model> load=null;load=(name)=>{Model found;if(models.TryGetValue(name,out found))return found;ZipArchiveEntry entry;if(!entries.TryGetValue(name,out entry))throw new FormatException("Missing 3MF model: "+name);if(entry.Length>64L*1024*1024||(expanded+=entry.Length)>128L*1024*1024)throw new FormatException("3MF XML preview limit exceeded.");
+    var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=64L*1024*1024};XDocument doc;using(var stream=entry.Open())using(var reader=XmlReader.Create(stream,settings))doc=XDocument.Load(reader);var root=doc.Root;if(root==null||root.Name.LocalName!="model")throw new FormatException("Not a 3MF model.");var resources=Child(root,"resources");if(resources==null)throw new FormatException("3MF resources missing.");var model=new Model{Root=root,Unit=Unit(Attr(root,"unit")),Objects=new Dictionary<string,XElement>()};foreach(var obj in resources.Elements().Where(e=>e.Name.LocalName=="object")){var id=Attr(obj,"id");if(id==null||model.Objects.ContainsKey(id))throw new FormatException("Invalid object ID.");model.Objects[id]=obj;}models[name]=model;return model;
+   };
+   // The package relationship selects the authoritative root model when present.
+   string main=null;ZipArchiveEntry rel;if(entries.TryGetValue("_rels/.rels",out rel)&&rel.Length<1024*1024){var settings=new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,XmlResolver=null,MaxCharactersInDocument=1024*1024};using(var st=rel.Open())using(var reader=XmlReader.Create(st,settings)){var doc=XDocument.Load(reader);foreach(var r in doc.Descendants().Where(e=>e.Name.LocalName=="Relationship")){var type=Attr(r,"Type")??"";if(type.EndsWith("/3dmodel",StringComparison.OrdinalIgnoreCase)){if(String.Equals(Attr(r,"TargetMode"),"External",StringComparison.OrdinalIgnoreCase))throw new FormatException("External root model blocked.");main=EntryPath("",Attr(r,"Target")??"");break;}}}}
+   if(main==null){if(entries.ContainsKey("3D/3dmodel.model"))main="3D/3dmodel.model";else main=entries.Keys.FirstOrDefault(n=>n.EndsWith(".model",StringComparison.OrdinalIgnoreCase));}if(main==null)throw new FormatException("No model found in the 3MF package.");
+   var output=new MemoryStream();var writer=new BinaryWriter(output);writer.Write(new byte[80]);writer.Write((uint)0);int triangles=0;var active=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+   Action<string,string,double[],int> expand=null;expand=(fileName,id,matrix,depth)=>{if(depth>48)throw new FormatException("3MF component nesting too deep.");var key=fileName+"#"+id;if(!active.Add(key))throw new FormatException("Cyclic 3MF components.");try{var model=load(fileName);XElement obj;if(!model.Objects.TryGetValue(id,out obj))throw new FormatException("Missing 3MF object.");var mesh=Child(obj,"mesh");if(mesh!=null){XElement verticesNode=Child(mesh,"vertices"),trianglesNode=Child(mesh,"triangles");if(verticesNode==null||trianglesNode==null)throw new FormatException("Incomplete 3MF mesh.");var vertices=new List<double[]>();foreach(var v in verticesNode.Elements().Where(e=>e.Name.LocalName=="vertex")){if(vertices.Count>=3000000)throw new FormatException("Too many mesh vertices.");vertices.Add(Point(new[]{Num(Attr(v,"x"))*model.Unit,Num(Attr(v,"y"))*model.Unit,Num(Attr(v,"z"))*model.Unit},matrix));}foreach(var t in trianglesNode.Elements().Where(e=>e.Name.LocalName=="triangle")){if(++triangles>MaxTriangles)throw new FormatException("Preview limit: 1,000,000 triangles.");writer.Write(0f);writer.Write(0f);writer.Write(0f);foreach(var field in new[]{"v1","v2","v3"}){int index;if(!int.TryParse(Attr(t,field),out index)||index<0||index>=vertices.Count)throw new FormatException("Invalid triangle vertex index.");foreach(var n in vertices[index]){float f=(float)n;if(float.IsInfinity(f)||float.IsNaN(f))throw new FormatException("Coordinate outside preview range.");writer.Write(f);}}writer.Write((ushort)0);}}
+     var components=Child(obj,"components");if(components!=null)foreach(var c in components.Elements().Where(e=>e.Name.LocalName=="component")){var target=Attr(c,"path");expand(target==null?fileName:EntryPath(fileName,target),Attr(c,"objectid"),Multiply(matrix,Transform(Attr(c,"transform"),model.Unit)),depth+1);}
+    }finally{active.Remove(key);}};
+   var rootModel=load(main);var build=Child(rootModel.Root,"build");if(build==null)throw new FormatException("3MF build is missing.");foreach(var item in build.Elements().Where(e=>e.Name.LocalName=="item")){if(Attr(item,"printable")=="0"||Attr(item,"printable")=="false")continue;var target=Attr(item,"path");expand(target==null?main:EntryPath(main,target),Attr(item,"objectid"),Transform(Attr(item,"transform"),rootModel.Unit),0);}if(triangles==0)throw new FormatException("No printable triangle mesh in this 3MF build.");output.Position=80;writer.Write((uint)triangles);return output.ToArray();
+  }
+ }
+}
